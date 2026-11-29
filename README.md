@@ -12,6 +12,8 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe morse_hand.py
 ```
 
+Nếu đã có Python 3.15 và dùng Python Install Manager, chạy `py install 3.11` một lần để tạo môi trường với Python 3.11 theo các lệnh trên. Khi cập nhật từ bản Morse Hand trước, chạy lại lệnh cài `requirements.txt` để có bàn phím ảo.
+
 Lần sau, chỉ cần chạy lại lệnh cuối trong cùng thư mục. Nhấn **Esc** trong cửa sổ Morse Hand để thoát.
 
 Nếu webcam không mở, vào **Settings → Privacy & security → Camera**, bật **Camera access** và **Let desktop apps access your camera**. Đóng ứng dụng khác đang dùng webcam. Nếu máy có nhiều camera, thử `.\.venv\Scripts\python.exe morse_hand.py --camera 1`.
@@ -44,6 +46,14 @@ Ví dụ, chạm **trỏ → giữa → áp út** để nhập chữ **A**. Bả
 
 Nhấp nút trên màn hình hoặc nhấn **C** để bật/tắt bảng tra, **S** để bật/tắt tiếng, **R** để xóa nội dung. Nhấn **Q** hoặc **Esc** để thoát.
 
+## Gợi ý từ và bàn phím ảo
+
+Sau khi chốt từng chữ, HUD gợi ý tối đa ba từ tiếng Anh bắt đầu bằng phần từ đang nhập. Ví dụ, sau **HE**, chạm ngón cái với **cả ngón trỏ và ngón giữa cùng lúc** để hoàn thành **HELLO** và thêm một khoảng trắng. Nhả cả hai trước khi gõ tiếp. Khi có gợi ý, thao tác trỏ hoặc giữa đơn lẻ được ghi khi nhả để phân biệt với chạm kép. Khi đang nhập dở một chữ Morse, hãy chốt chữ trước.
+
+- **[V] Keyboard** bật hoặc tắt bàn phím ảo. Bật trong Morse Hand rồi nhấp vào ô nhập của ứng dụng đích (ví dụ Notepad). Mỗi lần chốt, bàn phím gửi chữ hoặc khoảng trắng tới cửa sổ đang có tiêu điểm. Khi chọn gợi ý, ứng dụng chỉ gửi phần còn thiếu và khoảng trắng cuối. Xóa và Reset chỉ sửa nội dung trong Morse Hand.
+- **[M] Mini Mode** chuyển sang HUD 280×210 hiển thị trạng thái tay và nội dung đang gõ. Nhấn **M** khi cửa sổ có tiêu điểm hoặc nhấp đúp Mini HUD để trở lại. Cửa sổ yêu cầu hiển thị trên cùng. Nếu trình quản lý cửa sổ Wayland giới hạn tính năng này, dùng tùy chọn **Always on Top** trong menu cửa sổ.
+- **Windows/X11** dùng `pynput`. Trên **Wayland**, cài `ydotool`, chạy dịch vụ `ydotoold` với quyền truy cập thiết bị `/dev/uinput` và cấp cho người dùng quyền dùng socket của dịch vụ. Nếu dùng socket riêng, đặt `YDOTOOL_SOCKET` trước khi chạy Morse Hand. Khi gửi thất bại, ứng dụng tắt bàn phím ảo và báo lỗi trên HUD đầy đủ.
+
 ## Chỉnh theo webcam
 
 ```bash
@@ -51,3 +61,5 @@ python morse_hand.py --camera 1 --pinch 0.28 --release 0.40
 ```
 
 Mặc định, ứng dụng ghi nhận chạm khi khoảng cách hai đầu ngón nhỏ hơn 0,25 lần chiều dài lòng bàn tay (mốc 0 đến mốc 9), và nhả khi lớn hơn 0,35 lần chiều dài đó. Tăng ngưỡng chạm nếu phải bóp quá sát. Giảm nếu thường nhận chạm nhầm. Giữ ngưỡng nhả cao hơn ngưỡng chạm. Có thể chỉnh khoảng nghỉ giữa hai lần chạm (0,25 giây) và thời gian giữ ngón út (1 giây) trong lớp `Thresholds` của `morse_input.py`.
+
+Bộ đo dùng tọa độ world 3D của MediaPipe (mét). EMA dùng 60% khung hiện tại và 40% giá trị trước. Mất dấu tay sẽ đặt lại bộ lọc. Chỉ bắt đầu chạm khi góc trong tại khớp PIP của ngón tương ứng không quá 165°. Có thể chỉnh `alpha` và `max_angle` trong `HandTracker3D` của `hand_tracker.py`.

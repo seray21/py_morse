@@ -11,13 +11,18 @@ import mediapipe as mp
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from morse_input import CODES, LETTERS, TIPS, Editor, PinchReader, Thresholds, pinch_distances
+from hand_tracker import HandTracker3D
+from virtual_keyboard import VirtualKeyboard
+from morse_input import CODES, LETTERS, TIPS, Editor, PinchReader, Thresholds
 
 W, H = 1120, 720
 TITLE = "Morse Hand"
 COLORS = {8: "#70baff", 12: "#ff995e", 16: "#ffda71", 20: "#ff83af"}
 WHITE, MUTED, MINT = "#f4f8fc", "#adc2ce", "#75efd2"
-BUTTONS = {"c": (668, 543, 792, 583), "s": (802, 543, 948, 583), "r": (958, 543, 1080, 583)}
+BUTTONS = {
+    "v": (766, 453, 946, 495), "m": (954, 453, 1099, 495),
+    "c": (668, 543, 792, 583), "s": (802, 543, 948, 583), "r": (958, 543, 1080, 583),
+}
 
 
 class Sound:
@@ -72,13 +77,72 @@ def tail(text, face, width):
     return "…" + suffix[low:]
 
 
-class HUD:
+class MorseHUD:
     def __init__(self):
+        self.mini = False
         self.chart = True
         self.flash = ""
         self.flash_time = 0.0
 
-    def render(self, rgb, points, editor, reader, sound, fps, now):
+    def toggle_mini(self):
+        self.mini = not self.mini
+        try:
+            cv2.setWindowProperty(TITLE, cv2.WND_PROP_TOPMOST, int(self.mini))
+            if cv2.getWindowProperty(TITLE, cv2.WND_PROP_TOPMOST) == int(self.mini):
+                return
+        except cv2.error:
+            pass
+        if sys.platform.startswith("linux") and os.getenv("DISPLAY"):
+            if self._x11_topmost():
+                return
+        if self.mini:
+            print("This desktop may require pinning Morse Hand via its window menu.", file=sys.stderr)
+
+    def _x11_topmost(self):
+        # Qt HighGUI on Linux has no TOPMOST setter; request the standard EWMH state.
+        try:
+            from Xlib import X, display, error, protocol
+        except ImportError:
+            return False
+        connection = None
+        try:
+            connection = display.Display()
+            root = connection.screen().root
+            atom = connection.intern_atom
+            clients = root.get_full_property(atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
+            if clients is None:
+                return False
+            for xid in clients.value:
+                window = connection.create_resource_object("window", xid)
+                owner = window.get_full_property(atom("_NET_WM_PID"), X.AnyPropertyType)
+                if owner and owner.value[0] == os.getpid() and window.get_wm_name() == TITLE:
+                    event = protocol.event.ClientMessage(
+                        window=window, client_type=atom("_NET_WM_STATE"),
+                        data=(32, [int(self.mini), atom("_NET_WM_STATE_ABOVE"), 0, 1, 0]))
+                    root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+                    connection.sync()
+                    return True
+        except (OSError, error.XError, error.DisplayError):
+            pass
+        finally:
+            if connection:
+                connection.close()
+        return False
+
+    def render(self, rgb, points, editor, reader, sound, keyboard, fps, now):
+        if self.mini:
+            # Render natively at 280×210 so that type stays legible.
+            frame = cv2.resize(rgb, (280, 210), interpolation=cv2.INTER_AREA)
+            canvas = Image.fromarray(cv2.convertScaleAbs(frame, alpha=0.35))
+            d = ImageDraw.Draw(canvas)
+            d.ellipse((15, 18, 25, 28), fill=MINT if points else COLORS[20])
+            d.text((34, 23), "Right hand tracked" if points else "No hand detected",
+                   anchor="lm", font=font(16), fill=WHITE)
+            d.text((15, 107), tail(editor.current_morse or "…", font(29, True), 248),
+                   anchor="lm", font=font(29, True), fill=MINT)
+            d.text((16, 156), tail(editor.message, font(21), 248),
+                   anchor="lm", font=font(21), fill=WHITE)
+            return cv2.cvtColor(np.asarray(canvas), cv2.COLOR_RGB2BGR)
         canvas = Image.fromarray(cv2.convertScaleAbs(rgb, alpha=0.6))
         d = ImageDraw.Draw(canvas, "RGBA")
 
@@ -126,6 +190,16 @@ class HUD:
                 label(x, y, letter, 16, MINT if editor.current_morse else WHITE, bold=True)
                 label(x+20, y, code, 15, MUTED, mono=True)
 
+        panel((20, 438, 754, 501))
+        if keyboard.error:
+            label(40, 468, tail(keyboard.error, font(15), 686), 15, COLORS[20])
+        else:
+            label(40, 456, "SUGGESTIONS", 13, MUTED, bold=True)
+            if editor.suggestions:
+                label(734, 456, "Index + middle: accept first", 13, MUTED, anchor="rm")
+            for i, word in enumerate(editor.suggestions):
+                label(40 + 235*i, 481, word, 18, MINT if i == 0 else WHITE, bold=i == 0)
+
         panel((20, 509, 1100, 600))
         label(40, 533, "CURRENT LETTER", 14, MUTED, bold=True)
         label(40, 567, tail(editor.current_morse or "…", font(31, True, True), 280),
@@ -134,10 +208,12 @@ class HUD:
         label(398, 567, "ring to confirm", 15, MUTED)
         for key, title, active in (("c", "[C] Chart", self.chart),
                                    ("s", "[S] Sound" if sound.player else "[S] No audio", sound.enabled),
-                                   ("r", "[R] Reset", False)):
+                                   ("r", "[R] Reset", False),
+                                   ("v", "[V] Keyboard " + ("ON" if keyboard.enabled else "OFF"), keyboard.enabled),
+                                   ("m", "[M] Mini Mode", False)):
             box = BUTTONS[key]
             d.rounded_rectangle(box, 10, fill=(53, 96, 95, 190) if active else (66, 83, 94, 185))
-            label((box[0]+box[2])/2, 563, title, 15, anchor="mm")
+            label((box[0]+box[2])/2, (box[1]+box[3])/2, title, 15, anchor="mm")
 
         panel((20, 610, 1100, 700))
         label(40, 634, "MESSAGE", 14, MUTED, bold=True)
@@ -157,7 +233,11 @@ class MorseHand:
     def __init__(self, thresholds):
         self.editor = Editor()
         self.reader = PinchReader(thresholds)
-        self.hud = HUD()
+        self.hud = MorseHUD()
+        self.tracker = HandTracker3D()
+        self.keyboard = VirtualKeyboard()
+        self.echo = ""
+        self.echo_until = 0.0
         self.sound = Sound()
 
     def control(self, key):
@@ -165,6 +245,10 @@ class MorseHand:
             self.hud.chart = not self.hud.chart
         elif key == "s" and self.sound.player:
             self.sound.enabled = not self.sound.enabled
+        elif key == "v":
+            self.keyboard.toggle()
+        elif key == "m":
+            self.hud.toggle_mini()
         elif key == "r":
             self.editor.apply("clear")
             self.reader.active = None
@@ -172,10 +256,33 @@ class MorseHand:
             self.hud.flash = ""
 
     def click(self, event, x, y, flags, userdata):
+        if self.hud.mini:
+            if event == cv2.EVENT_LBUTTONDBLCLK:
+                self.control("m")
+            return
         if event == cv2.EVENT_LBUTTONDOWN:
             for key, (left, top, right, bottom) in BUTTONS.items():
                 if left <= x <= right and top <= y <= bottom:
                     self.control(key)
+
+    def apply_gesture(self, action, now):
+        previous_length = len(self.editor.message)
+        notice = self.editor.apply(action)
+        if notice:
+            self.hud.flash, self.hud.flash_time = notice, now
+        if self.keyboard.enabled and len(self.editor.message) > previous_length:
+            added = self.editor.message[previous_length:]
+            # HighGUI may receive our injected text when its own window has focus.
+            self.keyboard.send(added)
+            self.echo = added.lower()
+            self.echo_until = time.monotonic() + 0.6
+        self.sound.play(action)
+
+    def is_output_echo(self, key):
+        if time.monotonic() <= self.echo_until and key in self.echo:
+            self.echo = self.echo.partition(key)[2]
+            return True
+        return False
 
     def run(self, device):
         camera = cv2.VideoCapture(device)
@@ -186,7 +293,7 @@ class MorseHand:
                 raise RuntimeError("Cần phiên đồ họa để mở cửa sổ webcam.")
             camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-            cv2.namedWindow(TITLE, cv2.WINDOW_AUTOSIZE)
+            cv2.namedWindow(TITLE, cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL)
             cv2.setMouseCallback(TITLE, self.click)
             last, fps = time.monotonic(), 0
             with mp.solutions.hands.Hands(max_num_hands=1, min_detection_confidence=0.75,
@@ -202,24 +309,23 @@ class MorseHand:
                     x, y = (width-cw)//2, (height-ch)//2
                     rgb = cv2.resize(rgb[y:y+ch, x:x+cw], (W, H))
                     result = hands.process(cv2.resize(rgb, (560, 360)))
-                    points = None
-                    if result.multi_hand_landmarks and result.multi_handedness[0].classification[0].label == "Right":
-                        points = [(p.x*W, p.y*H) for p in result.multi_hand_landmarks[0].landmark]
+                    points, distances, bent = self.tracker.read(result, W, H)
                     now = time.monotonic()
-                    action = self.reader.update(pinch_distances(points) if points else None, now)
+                    action = self.reader.update(distances, now, bent, bool(self.editor.suggestions))
                     if action:
-                        notice = self.editor.apply(action)
-                        if notice:
-                            self.hud.flash, self.hud.flash_time = notice, now
-                        self.sound.play(action)
+                        self.apply_gesture(action, now)
                     instant = 1/max(now-last, 1e-6)
                     fps = 0.9*fps + 0.1*instant if fps else instant
                     last = now
-                    cv2.imshow(TITLE, self.hud.render(rgb, points, self.editor, self.reader, self.sound, fps, now))
+                    cv2.imshow(TITLE, self.hud.render(rgb, points, self.editor, self.reader, self.sound, self.keyboard, fps, now))
                     key = cv2.waitKey(1) & 255
-                    if key in (27, ord("q"), ord("Q")) or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
+                    if cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
                         break
-                    self.control(chr(key).lower())
+                    key = chr(key).lower()
+                    if not self.is_output_echo(key):
+                        if key in ("q", "\x1b"):
+                            break
+                        self.control(key)
         finally:
             camera.release()
             cv2.destroyAllWindows()
