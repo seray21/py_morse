@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from hand_tracker import HandTracker3D
-from morse_input import Editor, PinchReader, Thresholds
+from morse_input import PinchReader, Thresholds, Warmup
 
 
 def hand(depth=0.0, straight=False, scale=1.0):
@@ -28,29 +28,35 @@ class GestureTests(unittest.TestCase):
         self.assertNotIn(8, bent)
         self.assertAlmostEqual(distances[8], 0.4)
 
-    def test_staggered_chord_waits_for_release(self):
+    def test_uncertain_then_stable_then_rollover(self):
         reader = PinchReader(Thresholds())
+
         def step(now, index, middle):
-            return reader.update({8: index, 12: middle, 16: 1, 20: 1}, now, (8, 12), True)
+            return reader.update({8: index, 12: middle, 16: 1, 20: 1}, now, (8, 12))
 
-        self.assertIsNone(step(0, .1, 1))
-        self.assertEqual(step(.05, .1, .1), "complete")
-        self.assertIsNone(step(.4, .1, 1))
-        self.assertIsNone(step(.5, 1, 1))
-        self.assertIsNone(step(.6, 1, .1))
-        self.assertEqual(step(.8, 1, 1), "dash")
+        self.assertIsNone(step(0, .14, .15))
+        self.assertTrue(reader.ambiguous)
+        self.assertIsNone(step(.10, .15, .14))
+        self.assertIsNone(step(.20, .10, .30))
+        self.assertEqual(step(.27, .11, .29), "dot")
+        self.assertIsNone(step(.50, .20, .10))
+        self.assertEqual(reader.active, 8)
+        self.assertIsNone(step(.6, .4, .10))
+        self.assertIsNone(step(.8, .5, .10))
+        self.assertIsNone(step(.9, .5, .5))
+        self.assertIsNone(step(1, .5, .1))
+        self.assertEqual(step(1.07, .5, .1), "dash")
 
-    def test_completion_after_confirming_prefix(self):
-        editor = Editor()
-        for code in ("....", "."):
-            for sign in code:
-                editor.apply("dot")
-                self.assertFalse(editor.suggestions)
-            editor.apply("confirm")
-        self.assertEqual(editor.suggestions, ("HELLO", "HELP", "HERE"))
-        editor.apply("complete")
-        self.assertEqual(editor.message, "HELLO ")
-        self.assertFalse(editor.suggestions)
+    def test_warmup_counts_only_prompted_contacts_and_tracked_time(self):
+        warmup = Warmup()
+        warmup.step(0, True, None)
+        warmup.step(3.1, True, "dot")
+        warmup.step(4, True, "dash")
+        warmup.step(5, False, None)
+        warmup.step(20, True, None)
+        self.assertEqual(warmup.elapsed, 4)
+        warmup.step(26, True, "dash")
+        self.assertEqual(warmup.counts, {8: 1, 12: 1})
 
 
 if __name__ == "__main__":

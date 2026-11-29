@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from hand_tracker import HandTracker3D
 from virtual_keyboard import VirtualKeyboard
-from morse_input import CODES, LETTERS, TIPS, Editor, PinchReader, Thresholds
+from morse_input import CODES, LETTERS, TIPS, Editor, PinchReader, Thresholds, Warmup
 
 W, H = 1120, 720
 TITLE = "Morse Hand"
@@ -57,6 +57,9 @@ class Sound:
 def font(size, bold=False, mono=False):
     family = "DejaVuSansMono" if mono else "DejaVuSans"
     try:
+        if sys.platform == "win32":
+            filename = ("consolab" if bold else "consola") if mono else ("segoeuib" if bold else "segoeui")
+            return ImageFont.truetype(filename + ".ttf", size)
         return ImageFont.truetype(family + ("-Bold" if bold else "") + ".ttf", size)
     except OSError:
         return ImageFont.load_default(size=size)
@@ -75,6 +78,20 @@ def tail(text, face, width):
         else:
             low = mid + 1
     return "…" + suffix[low:]
+
+
+FINGERS = {8: "Trỏ", 12: "Giữa", 16: "Áp út", 20: "Út"}
+
+
+@lru_cache(maxsize=32)
+def glass_surface(width, height):
+    mask = Image.new("L", (width, height))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width-1, height-1), 19, fill=255)
+    # A cool specular reflection fades diagonally across the frosted pane.
+    y, x = np.ogrid[:height, :width]
+    shine = np.exp(-((x/width + y/height*0.65 - 0.3)/0.34)**2)
+    tint = np.stack([14 + 20*shine, 27 + 32*shine, 43 + 38*shine], axis=2)
+    return mask, Image.fromarray(tint.astype(np.uint8))
 
 
 class MorseHUD:
@@ -129,8 +146,8 @@ class MorseHUD:
                 connection.close()
         return False
 
-    def render(self, rgb, points, editor, reader, sound, keyboard, fps, now):
-        if self.mini:
+    def render(self, rgb, points, editor, reader, sound, keyboard, fps, now, warmup=None):
+        if self.mini and warmup is None:
             # Render natively at 280×210 so that type stays legible.
             frame = cv2.resize(rgb, (280, 210), interpolation=cv2.INTER_AREA)
             canvas = Image.fromarray(cv2.convertScaleAbs(frame, alpha=0.35))
@@ -149,19 +166,29 @@ class MorseHUD:
         def label(x, y, value, size=16, color=WHITE, bold=False, mono=False, anchor="lm"):
             d.text((x, y), value, font=font(size, bold, mono), fill=color, anchor=anchor)
 
+        small = cv2.resize(rgb, (W//8, H//8), interpolation=cv2.INTER_AREA)
+        frost = Image.fromarray(cv2.resize(cv2.GaussianBlur(small, (7, 7), 0), (W, H)))
+
         def panel(box):
-            d.rounded_rectangle(box, 18, fill=(11, 25, 37, 214), outline=(211, 236, 247, 82))
+            left, top, right, bottom = box
+            mask, tint = glass_surface(right-left, bottom-top)
+            canvas.paste(Image.blend(frost.crop(box), tint, 0.76), (left, top), mask)
+            d.rounded_rectangle(box, 19, outline=(200, 238, 255, 145))
+            d.line((left+20, top+1, (left+right)//2, top+1), fill=(241, 255, 255, 175))
 
         if points:
             for a, b in mp.solutions.hands.HAND_CONNECTIONS:
                 d.line((points[a], points[b]), fill=(250, 252, 255, 205), width=2)
             for tip in TIPS:
                 x, y = points[tip]
-                if reader.active == tip:
-                    for radius, alpha in ((25, 36), (17, 80)):
-                        d.ellipse((x-radius, y-radius, x+radius, y+radius),
-                                  fill=COLORS[tip] + f"{alpha:02x}")
-                d.ellipse((x-6, y-6, x+6, y+6), fill=COLORS[tip], outline="white", width=2)
+                active = reader.active == tip
+                uncertain = reader.ambiguous and tip in (8, 12)
+                glow = 1.55 if active else 1.20 if uncertain or reader.candidate == tip else 1.0
+                for radius, opacity in ((22, 42), (17, 67), (12, 130), (8, 255)):
+                    r = radius * glow
+                    d.ellipse((x-r, y-r, x+r, y+r), fill=COLORS[tip] + f"{opacity:02x}")
+                r = 6 if active else 3
+                d.ellipse((x-r, y-r, x+r, y+r), fill="white")
                 if tip == 20 and reader.active == tip:
                     fraction = min(1, (now-reader.started)/reader.thresholds.hold)
                     box = (x-28, y-28, x+28, y+28)
@@ -190,15 +217,32 @@ class MorseHUD:
                 label(x, y, letter, 16, MINT if editor.current_morse else WHITE, bold=True)
                 label(x+20, y, code, 15, MUTED, mono=True)
 
-        panel((20, 438, 754, 501))
-        if keyboard.error:
-            label(40, 468, tail(keyboard.error, font(15), 686), 15, COLORS[20])
-        else:
-            label(40, 456, "SUGGESTIONS", 13, MUTED, bold=True)
-            if editor.suggestions:
-                label(734, 456, "Index + middle: accept first", 13, MUTED, anchor="rm")
-            for i, word in enumerate(editor.suggestions):
-                label(40 + 235*i, 481, word, 18, MINT if i == 0 else WHITE, bold=i == 0)
+        if warmup:
+            panel((20, 351, 754, 501))
+            target = warmup.target
+            prompt = "Mở bàn tay phải" if target is None else f"Chạm rồi nhả ngón {FINGERS[target].lower()} 3 lần"
+            label(40, 376, "KHỞI ĐỘNG", 14, MINT, bold=True)
+            label(730, 376, f"{max(0, 15-int(warmup.elapsed))} s   ·   [K] Bỏ qua", 14, MUTED, anchor="rm")
+            label(40, 411, prompt, 25, bold=True)
+            label(730, 411, f"Trỏ {warmup.counts[8]}   ·   Giữa {warmup.counts[12]}", 16, anchor="rm")
+            if not points:
+                feedback = "Đưa tay phải vào khung hình"
+            elif reader.active:
+                feedback = "Đang giữ · " + FINGERS[reader.active]
+            elif reader.ambiguous:
+                feedback = "Trỏ và giữa quá gần nhau · tách nhẹ hai ngón"
+            elif reader.candidate:
+                feedback = "Đang chạm · " + FINGERS[reader.candidate]
+            elif now - reader.release_time < 0.65:
+                feedback = "Đã nhả · " + FINGERS[reader.released]
+            else:
+                feedback = "Đang chờ chạm"
+            label(40, 451, feedback, 18)
+            d.rounded_rectangle((40, 480, 730, 485), 2, fill=(190, 223, 240, 80))
+            d.line((40, 482, 40+690*min(1,warmup.elapsed/15), 482), fill=MINT, width=4)
+        elif keyboard.error or reader.ambiguous:
+            panel((20, 447, 754, 499))
+            label(40, 473, tail(keyboard.error or "Tách nhẹ ngón trỏ và ngón giữa", font(16), 690), 16)
 
         panel((20, 509, 1100, 600))
         label(40, 533, "CURRENT LETTER", 14, MUTED, bold=True)
@@ -233,6 +277,7 @@ class MorseHand:
     def __init__(self, thresholds):
         self.editor = Editor()
         self.reader = PinchReader(thresholds)
+        self.warmup = Warmup()
         self.hud = MorseHUD()
         self.tracker = HandTracker3D()
         self.keyboard = VirtualKeyboard()
@@ -241,13 +286,19 @@ class MorseHand:
         self.sound = Sound()
 
     def control(self, key):
-        if key == "c":
+        if key == "k":
+            if self.hud.mini:
+                self.hud.toggle_mini()
+            self.warmup = None if self.warmup else Warmup()
+            self.reader = PinchReader(self.reader.thresholds)
+            self.reader.wait_open = True
+        elif key == "c":
             self.hud.chart = not self.hud.chart
         elif key == "s" and self.sound.player:
             self.sound.enabled = not self.sound.enabled
         elif key == "v":
             self.keyboard.toggle()
-        elif key == "m":
+        elif key == "m" and self.warmup is None:
             self.hud.toggle_mini()
         elif key == "r":
             self.editor.apply("clear")
@@ -264,6 +315,15 @@ class MorseHand:
             for key, (left, top, right, bottom) in BUTTONS.items():
                 if left <= x <= right and top <= y <= bottom:
                     self.control(key)
+
+    def process_hand(self, distances, bent, now):
+        action = self.reader.update(distances, now, bent)
+        if self.warmup:
+            self.warmup.step(now, distances is not None, action)
+            if self.warmup.elapsed >= 15:
+                self.control("k")
+        elif action:
+            self.apply_gesture(action, now)
 
     def apply_gesture(self, action, now):
         previous_length = len(self.editor.message)
@@ -311,13 +371,11 @@ class MorseHand:
                     result = hands.process(cv2.resize(rgb, (560, 360)))
                     points, distances, bent = self.tracker.read(result, W, H)
                     now = time.monotonic()
-                    action = self.reader.update(distances, now, bent, bool(self.editor.suggestions))
-                    if action:
-                        self.apply_gesture(action, now)
+                    self.process_hand(distances, bent, now)
                     instant = 1/max(now-last, 1e-6)
                     fps = 0.9*fps + 0.1*instant if fps else instant
                     last = now
-                    cv2.imshow(TITLE, self.hud.render(rgb, points, self.editor, self.reader, self.sound, self.keyboard, fps, now))
+                    cv2.imshow(TITLE, self.hud.render(rgb, points, self.editor, self.reader, self.sound, self.keyboard, fps, now, self.warmup))
                     key = cv2.waitKey(1) & 255
                     if cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
                         break

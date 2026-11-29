@@ -46,11 +46,15 @@ Ví dụ, chạm **trỏ → giữa → áp út** để nhập chữ **A**. Bả
 
 Nhấp nút trên màn hình hoặc nhấn **C** để bật/tắt bảng tra, **S** để bật/tắt tiếng, **R** để xóa nội dung. Nhấn **Q** hoặc **Esc** để thoát.
 
-## Gợi ý từ và bàn phím ảo
+## Khởi động và nhận diện
 
-Sau khi chốt từng chữ, HUD gợi ý tối đa ba từ tiếng Anh bắt đầu bằng phần từ đang nhập. Ví dụ, sau **HE**, chạm ngón cái với **cả ngón trỏ và ngón giữa cùng lúc** để hoàn thành **HELLO** và thêm một khoảng trắng. Nhả cả hai trước khi gõ tiếp. Khi có gợi ý, thao tác trỏ hoặc giữa đơn lẻ được ghi khi nhả để phân biệt với chạm kép. Khi đang nhập dở một chữ Morse, hãy chốt chữ trước.
+Mỗi lần mở ứng dụng, đưa tay phải vào khung hình và mở tay trong 3 giây. Tiếp theo, chạm rồi nhả ngón trỏ vài lần trong 6 giây, sau đó làm tương tự với ngón giữa trong 6 giây. HUD hiển thị ngón thực sự được nhận, số lần chạm đúng theo từng lượt và trạng thái chạm, giữ, nhả. Đồng hồ tạm dừng khi mất dấu tay. Phím **K** bỏ qua hoặc chạy lại bài tập. Cử chỉ trong bài tập chỉ dùng làm phản hồi tại chỗ.
 
-- **[V] Keyboard** bật hoặc tắt bàn phím ảo. Bật trong Morse Hand rồi nhấp vào ô nhập của ứng dụng đích (ví dụ Notepad). Mỗi lần chốt, bàn phím gửi chữ hoặc khoảng trắng tới cửa sổ đang có tiêu điểm. Khi chọn gợi ý, ứng dụng chỉ gửi phần còn thiếu và khoảng trắng cuối. Xóa và Reset chỉ sửa nội dung trong Morse Hand.
+Nếu hai ngón gần như ngang nhau, HUD làm sáng cả hai và yêu cầu tách nhẹ. Khi nhận rõ một ngón trong 55 ms, ứng dụng ghi một dấu và giữ lựa chọn đến lúc nhả. Độ chênh tối thiểu mặc định là 0,08 lần chiều dài lòng bàn tay khi cả hai ngón nằm trong vùng gần. Chỉnh `PinchReader.separation` và `settle` trong `morse_input.py` nếu cần.
+
+## Bàn phím ảo và Mini HUD
+
+- **[V] Keyboard** bật hoặc tắt bàn phím ảo. Bật trong Morse Hand rồi nhấp vào ô nhập của ứng dụng đích (ví dụ Notepad). Mỗi lần chốt, bàn phím gửi chữ hoặc khoảng trắng tới cửa sổ đang có tiêu điểm. Xóa và Reset chỉ sửa nội dung trong Morse Hand.
 - **[M] Mini Mode** chuyển sang HUD 280×210 hiển thị trạng thái tay và nội dung đang gõ. Nhấn **M** khi cửa sổ có tiêu điểm hoặc nhấp đúp Mini HUD để trở lại. Cửa sổ yêu cầu hiển thị trên cùng. Nếu trình quản lý cửa sổ Wayland giới hạn tính năng này, dùng tùy chọn **Always on Top** trong menu cửa sổ.
 - **Windows/X11** dùng `pynput`. Trên **Wayland**, cài `ydotool`, chạy dịch vụ `ydotoold` với quyền truy cập thiết bị `/dev/uinput` và cấp cho người dùng quyền dùng socket của dịch vụ. Nếu dùng socket riêng, đặt `YDOTOOL_SOCKET` trước khi chạy Morse Hand. Khi gửi thất bại, ứng dụng tắt bàn phím ảo và báo lỗi trên HUD đầy đủ.
 
