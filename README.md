@@ -2,6 +2,20 @@
 
 Nhập văn bản A–Z bằng cách chạm ngón cái với các ngón khác của **tay phải** trước webcam. Ứng dụng dùng mô hình MediaPipe Hands đi kèm gói cài đặt và xử lý hình ảnh ngay trên máy.
 
+## Chạy trên Windows 11 (Intel/AMD 64-bit)
+
+Cài [Python 3.11 bản Windows 64-bit](https://www.python.org/downloads/release/python-3119/) cùng Python Launcher (`py`). Trên GitHub, chọn **Code → Download ZIP**, giải nén, rồi mở **PowerShell** trong thư mục chứa `requirements.txt`.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe morse_hand.py
+```
+
+Lần sau, chỉ cần chạy lại lệnh cuối trong cùng thư mục. Nhấn **Esc** trong cửa sổ Morse Hand để thoát.
+
+Nếu webcam không mở, vào **Settings → Privacy & security → Camera**, bật **Camera access** và **Let desktop apps access your camera**. Đóng ứng dụng khác đang dùng webcam. Nếu máy có nhiều camera, thử `.\.venv\Scripts\python.exe morse_hand.py --camera 1`.
+
 ## Chạy trên Linux
 
 Dùng Python 3.10–3.12 với webcam và phiên đồ họa. Từ thư mục chứa `morse_hand.py`:
