@@ -9,24 +9,26 @@ Cài [Python 3.11 bản Windows 64-bit](https://www.python.org/downloads/release
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe morse_hand.py
+.\.venv\Scripts\python.exe main.py
 ```
 
 Nếu đã có Python 3.15 và dùng Python Install Manager, chạy `py install 3.11` một lần để tạo môi trường với Python 3.11 theo các lệnh trên. Khi cập nhật từ bản Morse Hand trước, chạy lại lệnh cài `requirements.txt` để có bàn phím ảo.
 
 Lần sau, chỉ cần chạy lại lệnh cuối trong cùng thư mục. Nhấn **Esc** trong cửa sổ Morse Hand để thoát.
 
-Nếu webcam không mở, vào **Settings → Privacy & security → Camera**, bật **Camera access** và **Let desktop apps access your camera**. Đóng ứng dụng khác đang dùng webcam. Nếu máy có nhiều camera, thử `.\.venv\Scripts\python.exe morse_hand.py --camera 1`.
+Nếu webcam không mở, vào **Settings → Privacy & security → Camera**, bật **Camera access** và **Let desktop apps access your camera**. Đóng ứng dụng khác đang dùng webcam. Nếu máy có nhiều camera, thử `.\.venv\Scripts\python.exe main.py --camera 1`.
+
+Windows dùng DirectShow và yêu cầu MJPG 1280×720 ở 30 FPS. Dòng lúc khởi động hiển thị chế độ driver báo về. Số FPS trên HUD đo các khung hình ứng dụng xử lý thực tế. Mô hình Hands nhẹ chạy trên ảnh 448×288. Lệnh cũ `python morse_hand.py` vẫn hoạt động.
 
 ## Chạy trên Linux
 
-Dùng Python 3.10–3.12 với webcam và phiên đồ họa. Từ thư mục chứa `morse_hand.py`:
+Dùng Python 3.10–3.12 với webcam và phiên đồ họa. Từ thư mục chứa `main.py`:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python morse_hand.py
+python main.py
 ```
 
 MediaPipe 0.10.21 dùng API Hands và kéo theo sounddevice. Để nghe tiếng bíp trên Ubuntu/Debian, cài `libportaudio2` nếu máy thiếu PortAudio, rồi chọn thiết bị phát mặc định. Khi thiếu thiết bị âm thanh, ứng dụng vẫn nhận cử chỉ.
@@ -61,7 +63,7 @@ Nếu hai ngón gần như ngang nhau, HUD làm sáng cả hai và yêu cầu t�
 ## Chỉnh theo webcam
 
 ```bash
-python morse_hand.py --camera 1 --pinch 0.28 --release 0.40
+python main.py --camera 1 --pinch 0.28 --release 0.40
 ```
 
 Mặc định, ứng dụng ghi nhận chạm khi khoảng cách hai đầu ngón nhỏ hơn 0,25 lần chiều dài lòng bàn tay (mốc 0 đến mốc 9), và nhả khi lớn hơn 0,35 lần chiều dài đó. Tăng ngưỡng chạm nếu phải bóp quá sát. Giảm nếu thường nhận chạm nhầm. Giữ ngưỡng nhả cao hơn ngưỡng chạm. Có thể chỉnh khoảng nghỉ giữa hai lần chạm (0,25 giây) và thời gian giữ ngón út (1 giây) trong lớp `Thresholds` của `morse_input.py`.
