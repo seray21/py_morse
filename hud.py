@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from autocomplete import AutocompleteTrie
 from morse_input import CODES, LETTERS, TIPS
 
-W, H = 1120, 720
+W, H = 1280, 720
 TITLE = "Morse Hand"
 COLORS = {8: "#70baff", 12: "#ff995e", 16: "#ffda71", 20: "#ff83af"}
 WHITE, MUTED, MINT = "#f4f8fc", "#adc2ce", "#75efd2"
@@ -161,15 +161,15 @@ class MorseHUD:
                 d.line((points[a], points[b]), fill=(250, 252, 255, 205), width=2)
             for tip in TIPS:
                 x, y = points[tip]
-                active = reader.active == tip
-                uncertain = reader.ambiguous and tip in (8, 12)
-                glow = 1.55 if active else 1.20 if uncertain or reader.candidate == tip else 1.0
+                active = reader.active_finger == tip
+                uncertain = tip in reader.ambiguous_pair
+                glow = 1.55 if active else 1.20 if uncertain else 1.0
                 for radius, opacity in ((22, 42), (17, 67), (12, 130), (8, 255)):
                     r = radius * glow
                     d.ellipse((x-r, y-r, x+r, y+r), fill=COLORS[tip] + f"{opacity:02x}")
                 r = 6 if active else 3
                 d.ellipse((x-r, y-r, x+r, y+r), fill="white")
-                if tip == 20 and reader.active == tip:
+                if tip == 20 and reader.active_finger == tip:
                     fraction = min(1, (now-reader.started)/reader.thresholds.hold)
                     box = (x-28, y-28, x+28, y+28)
                     d.arc(box, -90, 270, fill=(255, 255, 255, 70), width=4)
@@ -207,12 +207,10 @@ class MorseHUD:
             label(730, 411, f"Trỏ {warmup.counts[8]}   ·   Giữa {warmup.counts[12]}", 16, anchor="rm")
             if not points:
                 feedback = "Đưa tay phải vào khung hình"
-            elif reader.active:
-                feedback = "Đang giữ · " + FINGERS[reader.active]
-            elif reader.ambiguous:
-                feedback = "Trỏ và giữa quá gần nhau · tách nhẹ hai ngón"
-            elif reader.candidate:
-                feedback = "Đang chạm · " + FINGERS[reader.candidate]
+            elif reader.active_finger:
+                feedback = "Đang giữ · " + FINGERS[reader.active_finger]
+            elif reader.ambiguous_pair:
+                feedback = "Hai ngón quá gần nhau · tách nhẹ hai ngón"
             elif now - reader.release_time < 0.65:
                 feedback = "Đã nhả · " + FINGERS[reader.released]
             else:
@@ -220,9 +218,9 @@ class MorseHUD:
             label(40, 451, feedback, 18)
             d.rounded_rectangle((40, 480, 730, 485), 2, fill=(190, 223, 240, 80))
             d.line((40, 482, 40+690*min(1,warmup.elapsed/15), 482), fill=MINT, width=4)
-        elif keyboard.error or reader.ambiguous:
+        elif keyboard.error or reader.ambiguous_pair:
             panel((20, 447, 754, 499))
-            label(40, 473, tail(keyboard.error or "Tách nhẹ ngón trỏ và ngón giữa", font(16), 690), 16)
+            label(40, 473, tail(keyboard.error or "Tách nhẹ hai ngón gần ngón cái nhất", font(16), 690), 16)
 
         panel((20, 509, 1100, 600))
         label(40, 533, "CURRENT LETTER", 14, MUTED, bold=True)

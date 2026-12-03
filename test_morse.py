@@ -10,14 +10,15 @@ from autocomplete import AutocompleteTrie
 from main import open_camera
 
 from hand_tracker import HandTracker3D
-from morse_input import CODES, PinchReader, Thresholds, Warmup
+from morse_input import CODES, TIPS, Warmup
+from smart_pinch_detector import SmartPinchDetector
 
 
 def hand(depth=0.0, straight=False, scale=1.0):
     coords = [(0, 0, 0)] * 21
     coords[9] = (0, 1, 0)
-    coords[5:9] = [(0, 1, 0), (0, 2, 0), (0 if straight else 1, 3, 0), (1, 4, depth)]
-    coords[4] = (1, 4, 0)
+    coords[5:9] = [(0, 1, 0), (0, 2, 0), (0 if straight else 1, 3, 0), (0 if straight else 1, 4, depth)]
+    coords[4] = (0 if straight else 1, 4, 0)
     return [SimpleNamespace(x=x*scale, y=y*scale, z=z*scale) for x, y, z in coords]
 
 
@@ -45,34 +46,60 @@ class DesktopTests(unittest.TestCase):
 class GestureTests(unittest.TestCase):
     def test_depth_scale_angle_and_smoothing(self):
         tracker = HandTracker3D()
-        distances, bent = tracker.measure(hand(0.4))
+        distances, angles = tracker.measure(hand(0.4))
         self.assertAlmostEqual(distances[8], 0.4)
-        self.assertIn(8, bent)
+        self.assertGreater(angles[8], 25)
         distances, _ = tracker.measure(hand(0))
         self.assertAlmostEqual(distances[8], 0.16)
         tracker.measure(None)
-        distances, bent = tracker.measure(hand(0.4, straight=True, scale=0.08))
-        self.assertNotIn(8, bent)
+        distances, angles = tracker.measure(hand(0.4, straight=True, scale=0.08))
+        self.assertLess(angles[8], 25)
         self.assertAlmostEqual(distances[8], 0.4)
 
-    def test_uncertain_then_stable_then_rollover(self):
-        reader = PinchReader(Thresholds())
+    def test_margin_angle_override_and_all_finger_lock(self):
+        for tip in TIPS:
+            reader = SmartPinchDetector()
+            second = next(i for i in TIPS if i != tip)
+            distances = dict.fromkeys(TIPS, .7)
+            angles = dict.fromkeys(TIPS, 30.)
+            distances[tip], distances[second] = .12, .14
+            reader.update(distances, angles, 0.)
+            self.assertIsNone(reader.active_finger)
+            angles[tip] = 42.
+            reader.update(distances, angles, .1)
+            self.assertEqual(reader.active_finger, tip)
+            distances[tip], distances[second] = .36, .01
+            self.assertIsNone(reader.update(distances, angles, .5))
+            self.assertEqual(reader.active_finger, tip)
+            distances[tip] = .361
+            reader.update(distances, angles, .6)
+            self.assertIsNone(reader.active_finger)
 
-        def step(now, index, middle):
-            return reader.update({8: index, 12: middle, 16: 1, 20: 1}, now, (8, 12))
+    def test_activation_boundaries_and_cooldown(self):
+        reader = SmartPinchDetector()
+        distances = {8: .25, 12: .4, 16: .5, 20: .6}
+        angles = dict.fromkeys(TIPS, 55.)
+        self.assertIsNone(reader.update(distances, angles, 0.))
+        distances[8], angles[8] = .22, 25.
+        self.assertIsNone(reader.update(distances, angles, .01))
+        angles[8] = 26.
+        self.assertEqual(reader.update(distances, angles, .1), "dot")
+        distances[8], distances[12] = .4, .11
+        reader.update(distances, angles, .2)
+        self.assertIsNone(reader.update(distances, angles, .3))
+        self.assertEqual(reader.update(distances, angles, .36), "dash")
 
-        self.assertIsNone(step(0, .14, .15))
-        self.assertTrue(reader.ambiguous)
-        self.assertIsNone(step(.10, .15, .14))
-        self.assertIsNone(step(.20, .10, .30))
-        self.assertEqual(step(.27, .11, .29), "dot")
-        self.assertIsNone(step(.50, .20, .10))
-        self.assertEqual(reader.active, 8)
-        self.assertIsNone(step(.6, .4, .10))
-        self.assertIsNone(step(.8, .5, .10))
-        self.assertIsNone(step(.9, .5, .5))
-        self.assertIsNone(step(1, .5, .1))
-        self.assertEqual(step(1.07, .5, .1), "dash")
+    def test_occluded_pinky_does_not_clear_or_delete(self):
+        reader = SmartPinchDetector()
+        angles = dict.fromkeys(TIPS, 50.)
+        distances = {8: .6, 12: .7, 16: .8, 20: .1}
+        reader.update(distances, angles, 0)
+        reader.update(None, {}, .3)
+        self.assertIsNone(reader.update(distances, angles, 2))
+        self.assertEqual(reader.active_finger, 20)
+        distances[20] = .4
+        self.assertIsNone(reader.update(distances, angles, 3))
+        self.assertIsNone(reader.active_finger)
 
     def test_warmup_counts_only_prompted_contacts_and_tracked_time(self):
         warmup = Warmup()

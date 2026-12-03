@@ -1,5 +1,7 @@
 """Morse Hand — nhập mã Morse bằng webcam."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import argparse
 import os
 import sys
@@ -9,9 +11,9 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-from hand_tracker import HandTracker3D
+from smart_pinch_detector import SmartPinchDetector
 from hud import BUTTONS, H, TITLE, W, MorseHUD
-from morse_input import Editor, PinchReader, Thresholds, Warmup
+from morse_input import Editor, Thresholds, Warmup
 from virtual_keyboard import VirtualKeyboard
 
 
@@ -75,10 +77,9 @@ class Sound:
 class MorseHand:
     def __init__(self, thresholds):
         self.editor = Editor()
-        self.reader = PinchReader(thresholds)
+        self.reader = SmartPinchDetector(thresholds)
         self.warmup = Warmup()
         self.hud = MorseHUD()
-        self.tracker = HandTracker3D()
         self.keyboard = VirtualKeyboard()
         self.echo = ""
         self.echo_until = 0.0
@@ -89,7 +90,7 @@ class MorseHand:
             if self.hud.mini:
                 self.hud.toggle_mini()
             self.warmup = None if self.warmup else Warmup()
-            self.reader = PinchReader(self.reader.thresholds)
+            self.reader = SmartPinchDetector(self.reader.thresholds)
             self.reader.wait_open = True
         elif key == "c":
             self.hud.chart = not self.hud.chart
@@ -101,7 +102,7 @@ class MorseHand:
             self.hud.toggle_mini()
         elif key == "r":
             self.editor.apply("clear")
-            self.reader.active = None
+            self.reader = SmartPinchDetector(self.reader.thresholds)
             self.reader.wait_open = True
             self.hud.flash = ""
 
@@ -115,10 +116,9 @@ class MorseHand:
                 if left <= x <= right and top <= y <= bottom:
                     self.control(key)
 
-    def process_hand(self, distances, bent, now):
-        action = self.reader.update(distances, now, bent)
+    def process_hand(self, action, tracked, now):
         if self.warmup:
-            self.warmup.step(now, distances is not None, action)
+            self.warmup.step(now, tracked, action)
             if self.warmup.elapsed >= 15:
                 self.control("k")
         elif action:
@@ -152,23 +152,29 @@ class MorseHand:
             cv2.setMouseCallback(TITLE, self.click)
             last, frames, fps = time.monotonic(), 0, 0.0
             with mp.solutions.hands.Hands(max_num_hands=1, model_complexity=0, min_detection_confidence=0.75,
-                                          min_tracking_confidence=0.75) as hands:
+                                          min_tracking_confidence=0.75) as hands, ThreadPoolExecutor(max_workers=1) as capture:
+                # Only this worker reads the camera. Keep at most one frame in flight.
+                pending = capture.submit(camera.read)
                 while True:
-                    ok, frame = camera.read()
+                    ok, frame = pending.result()
                     if not ok:
                         raise RuntimeError("Webcam đã ngừng gửi khung hình.")
+                    pending = capture.submit(camera.read)
                     rgb = prepare_frame(frame)
-                    inference = cv2.resize(rgb, (448, 288), interpolation=cv2.INTER_AREA)
+                    inference = cv2.resize(rgb, (640, 360), interpolation=cv2.INTER_AREA)
                     inference.flags.writeable = False
                     result = hands.process(inference)
-                    points, distances, bent = self.tracker.read(result, W, H)
                     now = time.monotonic()
-                    self.process_hand(distances, bent, now)
+                    points, action = self.reader.process(result, W, H, now)
+                    self.process_hand(action, points is not None, now)
                     frames += 1
                     if now - last >= 0.5:
                         fps = frames / (now - last)
                         last, frames = now, 0
-                    cv2.imshow(TITLE, self.hud.render(rgb, points, self.editor, self.reader, self.sound, self.keyboard, fps, now, self.warmup))
+                    display = self.hud.render(rgb, points, self.editor, self.reader, self.sound, self.keyboard, fps, now, self.warmup)
+                    if not self.hud.mini:
+                        self.reader.draw_debug(display)
+                    cv2.imshow(TITLE, display)
                     key = cv2.waitKey(1) & 255
                     if cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
                         break
@@ -185,8 +191,8 @@ class MorseHand:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0, help="Chỉ số webcam")
-    parser.add_argument("--pinch", type=float, default=0.25, help="Ngưỡng bắt đầu chạm")
-    parser.add_argument("--release", type=float, default=0.35, help="Ngưỡng nhả")
+    parser.add_argument("--pinch", type=float, default=Thresholds.pinch, help="Ngưỡng bắt đầu chạm")
+    parser.add_argument("--release", type=float, default=Thresholds.release, help="Ngưỡng nhả")
     args = parser.parse_args()
     try:
         thresholds = Thresholds(pinch=args.pinch, release=args.release)

@@ -18,7 +18,7 @@ Lần sau, chỉ cần chạy lại lệnh cuối trong cùng thư mục. Nhấn
 
 Nếu webcam không mở, vào **Settings → Privacy & security → Camera**, bật **Camera access** và **Let desktop apps access your camera**. Đóng ứng dụng khác đang dùng webcam. Nếu máy có nhiều camera, thử `.\.venv\Scripts\python.exe main.py --camera 1`.
 
-Windows dùng DirectShow và yêu cầu MJPG 1280×720 ở 30 FPS. Dòng lúc khởi động hiển thị chế độ driver báo về. Số FPS trên HUD đo các khung hình ứng dụng xử lý thực tế. Mô hình Hands nhẹ chạy trên ảnh 448×288. Lệnh cũ `python morse_hand.py` vẫn hoạt động.
+Windows dùng DirectShow và yêu cầu MJPG 1280×720 ở 30 FPS. Dòng lúc khởi động hiển thị chế độ driver báo về. Số FPS trên HUD đo các khung hình ứng dụng xử lý thực tế. Mô hình Hands nhẹ chạy trên ảnh 640×360, trong khi luồng đọc camera chuẩn bị khung tiếp theo và HUD đầy đủ giữ kích thước 1280×720. Lệnh cũ `python morse_hand.py` vẫn hoạt động.
 
 ## Chạy trên Linux
 
@@ -52,7 +52,9 @@ Nhấp nút trên màn hình hoặc nhấn **C** để bật/tắt bảng tra, *
 
 Mỗi lần mở ứng dụng, đưa tay phải vào khung hình và mở tay trong 3 giây. Tiếp theo, chạm rồi nhả ngón trỏ vài lần trong 6 giây, sau đó làm tương tự với ngón giữa trong 6 giây. HUD hiển thị ngón thực sự được nhận, số lần chạm đúng theo từng lượt và trạng thái chạm, giữ, nhả. Đồng hồ tạm dừng khi mất dấu tay. Phím **K** bỏ qua hoặc chạy lại bài tập. Cử chỉ trong bài tập chỉ dùng làm phản hồi tại chỗ.
 
-Nếu hai ngón gần như ngang nhau, HUD làm sáng cả hai và yêu cầu tách nhẹ. Khi nhận rõ một ngón trong 55 ms, ứng dụng ghi một dấu và giữ lựa chọn đến lúc nhả. Độ chênh tối thiểu mặc định là 0,08 lần chiều dài lòng bàn tay khi cả hai ngón nằm trong vùng gần. Chỉnh `PinchReader.separation` và `settle` trong `morse_input.py` nếu cần.
+SmartPinchDetector xếp cả bốn ngón theo khoảng cách. Ngón gần nhất cần gập hơn 25° và gần hơn ngón thứ hai trên 0,06 lần chiều dài lòng bàn tay. Nếu chênh lệch nhỏ hơn hoặc bằng 0,06, góc gập cần lớn hơn ngón thứ hai ít nhất 12°. Bảng debug bên trái hiển thị Dist, Angle (độ) và [LOCKED]. Khi đã khóa, chỉ khoảng cách của ngón đó mới có thể nhả khóa. Mất dấu tay khi đang giữ sẽ hủy thao tác xóa đang chờ.
+
+Để tích hợp vào vòng lặp MediaPipe riêng, tạo một `SmartPinchDetector()` từ `smart_pinch_detector` rồi gọi `points, action = detector.process(result, width, height)` với kết quả `hands.process()` của ảnh RGB đã lật gương. Đọc `detector.active_finger` để lấy mốc 8, 12, 16 hoặc 20. Gọi `detector.draw_debug(bgr_frame)` để vẽ các số đo lên frame.
 
 ## Bàn phím ảo và Mini HUD
 
@@ -66,6 +68,6 @@ Nếu hai ngón gần như ngang nhau, HUD làm sáng cả hai và yêu cầu t�
 python main.py --camera 1 --pinch 0.28 --release 0.40
 ```
 
-Mặc định, ứng dụng ghi nhận chạm khi khoảng cách hai đầu ngón nhỏ hơn 0,25 lần chiều dài lòng bàn tay (mốc 0 đến mốc 9), và nhả khi lớn hơn 0,35 lần chiều dài đó. Tăng ngưỡng chạm nếu phải bóp quá sát. Giảm nếu thường nhận chạm nhầm. Giữ ngưỡng nhả cao hơn ngưỡng chạm. Có thể chỉnh khoảng nghỉ giữa hai lần chạm (0,25 giây) và thời gian giữ ngón út (1 giây) trong lớp `Thresholds` của `morse_input.py`.
+Mặc định, ứng dụng ghi nhận chạm khi khoảng cách hai đầu ngón nhỏ hơn 0,25 lần chiều dài lòng bàn tay (mốc 0 đến mốc 9), và nhả khi lớn hơn 0,36 lần chiều dài đó. Tăng ngưỡng chạm nếu phải bóp quá sát. Giảm nếu thường nhận chạm nhầm. Giữ ngưỡng nhả cao hơn ngưỡng chạm. Có thể chỉnh khoảng nghỉ giữa hai lần chạm (0,25 giây) và thời gian giữ ngón út (1 giây) trong lớp `Thresholds` của `morse_input.py`.
 
-Bộ đo dùng tọa độ world 3D của MediaPipe (mét). EMA dùng 60% khung hiện tại và 40% giá trị trước. Mất dấu tay sẽ đặt lại bộ lọc. Chỉ bắt đầu chạm khi góc trong tại khớp PIP của ngón tương ứng không quá 165°. Có thể chỉnh `alpha` và `max_angle` trong `HandTracker3D` của `hand_tracker.py`.
+Bộ đo dùng tọa độ world 3D của MediaPipe (mét). EMA dùng 60% khung hiện tại và 40% giá trị trước. Mất dấu tay sẽ đặt lại bộ lọc. Góc gập tại PIP được tính từ MCP, PIP và TIP trong cùng hệ tọa độ 3D. Ngón duỗi thẳng có góc gập xấp xỉ 0°.
