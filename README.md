@@ -52,9 +52,16 @@ Nhấp nút trên màn hình hoặc nhấn **C** để bật/tắt bảng tra, *
 
 Mỗi lần mở ứng dụng, đưa tay phải vào khung hình và mở tay trong 3 giây. Tiếp theo, chạm rồi nhả ngón trỏ vài lần trong 6 giây, sau đó làm tương tự với ngón giữa trong 6 giây. HUD hiển thị ngón thực sự được nhận, số lần chạm đúng theo từng lượt và trạng thái chạm, giữ, nhả. Đồng hồ tạm dừng khi mất dấu tay. Phím **K** bỏ qua hoặc chạy lại bài tập. Cử chỉ trong bài tập chỉ dùng làm phản hồi tại chỗ.
 
-SmartPinchDetector xếp cả bốn ngón theo khoảng cách. Ngón gần nhất cần gập hơn 25° và gần hơn ngón thứ hai trên 0,06 lần chiều dài lòng bàn tay. Nếu chênh lệch nhỏ hơn hoặc bằng 0,06, góc gập cần lớn hơn ngón thứ hai ít nhất 12°. Bảng debug bên trái hiển thị Dist, Angle (độ) và [LOCKED]. Khi đã khóa, chỉ khoảng cách của ngón đó mới có thể nhả khóa. Mất dấu tay khi đang giữ sẽ hủy thao tác xóa đang chờ.
+Bộ nhận diện chỉ xếp hạng các ngón có góc gập trên 22° và khoảng cách nhỏ hơn ngưỡng chạm riêng. Khi có nhiều ứng viên, ngón gần nhất cần gần hơn ngón thứ hai ít nhất 0,05 lần chiều dài lòng bàn tay hoặc gập hơn ít nhất 10°. Nếu chưa phân biệt được, ứng dụng chờ. Ngón đã khóa chỉ nhả khi vượt ngưỡng nhả của chính nó. Bảng debug hiển thị khoảng cách hiện tại / ngưỡng chạm, góc gập và trạng thái [LOCKED].
 
-Để tích hợp vào vòng lặp MediaPipe riêng, tạo một `SmartPinchDetector()` từ `smart_pinch_detector` rồi gọi `points, action = detector.process(result, width, height)` với kết quả `hands.process()` của ảnh RGB đã lật gương. Đọc `detector.active_finger` để lấy mốc 8, 12, 16 hoặc 20. Gọi `detector.draw_debug(bgr_frame)` để vẽ các số đo lên frame.
+| Ngón | Chạm | Nhả |
+| --- | ---: | ---: |
+| Trỏ | 0,23 | 0,33 |
+| Giữa | 0,24 | 0,34 |
+| Áp út | 0,27 | 0,37 |
+| Út | 0,31 | 0,41 |
+
+Để tích hợp vào vòng lặp MediaPipe riêng, tạo một `PerFingerPinchDetector()` từ `per_finger_pinch_detector` rồi gọi `points, action = detector.process(result, width, height)` với kết quả `hands.process()` của ảnh RGB đã lật gương. Đọc `detector.active_finger` để lấy mốc 8, 12, 16 hoặc 20. Gọi `detector.draw_debug(bgr_frame)` để vẽ các số đo lên frame.
 
 ## Bàn phím ảo và Mini HUD
 
@@ -68,6 +75,6 @@ SmartPinchDetector xếp cả bốn ngón theo khoảng cách. Ngón gần nhấ
 python main.py --camera 1 --pinch 0.28 --release 0.40
 ```
 
-Mặc định, ứng dụng ghi nhận chạm khi khoảng cách hai đầu ngón nhỏ hơn 0,25 lần chiều dài lòng bàn tay (mốc 0 đến mốc 9), và nhả khi lớn hơn 0,36 lần chiều dài đó. Tăng ngưỡng chạm nếu phải bóp quá sát. Giảm nếu thường nhận chạm nhầm. Giữ ngưỡng nhả cao hơn ngưỡng chạm. Có thể chỉnh khoảng nghỉ giữa hai lần chạm (0,25 giây) và thời gian giữ ngón út (1 giây) trong lớp `Thresholds` của `morse_input.py`.
+Chỉnh `FINGER_CONFIG` trong `finger_config.py` để tinh chỉnh từng ngón. Hai tùy chọn dòng lệnh trên ghi đè ngưỡng tương ứng cho cả bốn ngón. Tăng ngưỡng chạm nếu phải bóp quá sát. Giảm nếu thường nhận chạm nhầm. Giữ ngưỡng nhả cao hơn ngưỡng chạm. Có thể chỉnh khoảng nghỉ giữa hai lần chạm (0,25 giây) và thời gian giữ ngón út (1 giây) trong lớp `Thresholds` của `morse_input.py`.
 
 Bộ đo dùng tọa độ world 3D của MediaPipe (mét). EMA dùng 60% khung hiện tại và 40% giá trị trước. Mất dấu tay sẽ đặt lại bộ lọc. Góc gập tại PIP được tính từ MCP, PIP và TIP trong cùng hệ tọa độ 3D. Ngón duỗi thẳng có góc gập xấp xỉ 0°.

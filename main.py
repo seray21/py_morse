@@ -1,6 +1,7 @@
 """Morse Hand — nhập mã Morse bằng webcam."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import argparse
 import os
@@ -11,9 +12,9 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-from smart_pinch_detector import SmartPinchDetector
+from per_finger_pinch_detector import FINGER_CONFIG, PerFingerPinchDetector
 from hud import BUTTONS, H, TITLE, W, MorseHUD
-from morse_input import Editor, Thresholds, Warmup
+from morse_input import Editor, Warmup
 from virtual_keyboard import VirtualKeyboard
 
 
@@ -75,9 +76,10 @@ class Sound:
 
 
 class MorseHand:
-    def __init__(self, thresholds):
+    def __init__(self, thresholds=None, config=FINGER_CONFIG):
+        self.config = config
         self.editor = Editor()
-        self.reader = SmartPinchDetector(thresholds)
+        self.reader = PerFingerPinchDetector(thresholds, self.config)
         self.warmup = Warmup()
         self.hud = MorseHUD()
         self.keyboard = VirtualKeyboard()
@@ -90,7 +92,7 @@ class MorseHand:
             if self.hud.mini:
                 self.hud.toggle_mini()
             self.warmup = None if self.warmup else Warmup()
-            self.reader = SmartPinchDetector(self.reader.thresholds)
+            self.reader = PerFingerPinchDetector(self.reader.thresholds, self.config)
             self.reader.wait_open = True
         elif key == "c":
             self.hud.chart = not self.hud.chart
@@ -102,7 +104,7 @@ class MorseHand:
             self.hud.toggle_mini()
         elif key == "r":
             self.editor.apply("clear")
-            self.reader = SmartPinchDetector(self.reader.thresholds)
+            self.reader = PerFingerPinchDetector(self.reader.thresholds, self.config)
             self.reader.wait_open = True
             self.hud.flash = ""
 
@@ -191,15 +193,20 @@ class MorseHand:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0, help="Chỉ số webcam")
-    parser.add_argument("--pinch", type=float, default=Thresholds.pinch, help="Ngưỡng bắt đầu chạm")
-    parser.add_argument("--release", type=float, default=Thresholds.release, help="Ngưỡng nhả")
+    parser.add_argument("--pinch", type=float, help="Ngưỡng bắt đầu chạm")
+    parser.add_argument("--release", type=float, help="Ngưỡng nhả")
     args = parser.parse_args()
     try:
-        thresholds = Thresholds(pinch=args.pinch, release=args.release)
+        config = {
+            tip: replace(finger,
+                         pinch_threshold=finger.pinch_threshold if args.pinch is None else args.pinch,
+                         release_threshold=finger.release_threshold if args.release is None else args.release)
+            for tip, finger in FINGER_CONFIG.items()
+        }
     except ValueError as exc:
         parser.error(str(exc))
     try:
-        MorseHand(thresholds).run(args.camera)
+        MorseHand(config=config).run(args.camera)
     except (RuntimeError, cv2.error) as exc:
         parser.exit(1, f"{exc}\n")
 

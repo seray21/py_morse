@@ -12,6 +12,7 @@ from main import open_camera
 from hand_tracker import HandTracker3D
 from morse_input import CODES, TIPS, Warmup
 from smart_pinch_detector import SmartPinchDetector
+from per_finger_pinch_detector import PerFingerPinchDetector
 
 
 def hand(depth=0.0, straight=False, scale=1.0):
@@ -41,6 +42,46 @@ class DesktopTests(unittest.TestCase):
         for prefix in ("", *CODES.values(), "-----"):
             expected = tuple(entry for entry in CODES.items() if entry[1].startswith(prefix))
             self.assertEqual(trie.suggest(prefix), expected)
+
+
+class PerFingerTests(unittest.TestCase):
+    def test_individual_limits_and_exclusive_lock(self):
+        for tip, pinch, release in ((8, .23, .33), (12, .24, .34),
+                                    (16, .27, .37), (20, .31, .41)):
+            with self.subTest(tip=tip):
+                detector = PerFingerPinchDetector()
+                dist = dict.fromkeys(TIPS, 1.)
+                angle = dict.fromkeys(TIPS, 45.)
+                dist[tip] = pinch
+                detector.update(dist, angle, 0)
+                self.assertIsNone(detector.active_finger)
+                dist[tip] -= .001
+                detector.update(dist, angle, .1)
+                self.assertEqual(detector.active_finger, tip)
+                dist[tip] = release
+                other = next(i for i in TIPS if i != tip)
+                dist[other] = .01
+                detector.update(dist, angle, .4)
+                self.assertEqual(detector.active_finger, tip)
+                dist[tip] += .001
+                detector.update(dist, angle, .5)
+                self.assertIsNone(detector.active_finger)
+
+    def test_candidate_filter_and_margin_boundaries(self):
+        cases = [
+            # Closer but straight Index is ineligible. Pinky alone qualifies.
+            ((.22,.33,.32,.30), (22,60,60,23), 20),
+            ((.15,.20,.8,.8), (30,60,35,35), 8),
+            ((.15,.199,.8,.8), (30,60,35,35), None),
+            ((.15,.16,.8,.8), (40,30,35,35), 8),
+            ((.15,.16,.8,.8), (39.9,30,35,35), None),
+            ((.15,.15,.8,.8), (30,40,35,35), 12),
+        ]
+        for dist, angle, expected in cases:
+            with self.subTest(dist=dist, angle=angle):
+                detector = PerFingerPinchDetector()
+                detector.update(dict(zip(TIPS, dist)), dict(zip(TIPS, angle)), 0)
+                self.assertEqual(detector.active_finger, expected)
 
 
 class GestureTests(unittest.TestCase):

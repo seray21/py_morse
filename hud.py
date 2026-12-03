@@ -9,12 +9,13 @@ import mediapipe as mp
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from finger_config import FINGER_CONFIG
 from autocomplete import AutocompleteTrie
 from morse_input import CODES, LETTERS, TIPS
 
 W, H = 1280, 720
 TITLE = "Morse Hand"
-COLORS = {8: "#70baff", 12: "#ff995e", 16: "#ffda71", 20: "#ff83af"}
+COLORS = {tip: config.color for tip, config in FINGER_CONFIG.items()}
 WHITE, MUTED, MINT = "#f4f8fc", "#adc2ce", "#75efd2"
 BUTTONS = {
     "v": (766, 453, 946, 495), "m": (954, 453, 1099, 495),

@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from morse_input import TIPS
+from finger_config import FINGER_CONFIG
 
 
 class HandTracker3D:
@@ -31,11 +31,11 @@ class HandTracker3D:
             return self.measure(None)
         distances = {}
         angles = {}
-        for tip in TIPS:
+        for tip, config in FINGER_CONFIG.items():
             distances[tip] = np.linalg.norm(points[4] - points[tip]) / palm
             # Use MCP → PIP and TIP → PIP; zero degrees means straight.
-            a = points[tip-2] - points[tip-3]
-            b = points[tip-2] - points[tip]
+            a = points[config.pip] - points[config.mcp]
+            b = points[config.pip] - points[tip]
             norm = np.linalg.norm(a) * np.linalg.norm(b)
             angles[tip] = float("nan")
             if norm > 1e-12:
